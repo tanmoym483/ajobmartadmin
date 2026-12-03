@@ -120,6 +120,13 @@
                 Manage Sellers
             </a>
         </div>
+        <div class="col-12 col-md-6 col-xl-3">
+            <a href="<?= site_url('qr-code/download-pdf') ?>"
+               class="btn btn-outline-secondary w-100 py-3" target="_blank">
+                <i class="bi bi-download"></i>
+                Download Welcome QR
+            </a>
+        </div>
 
     </div>
 </div>

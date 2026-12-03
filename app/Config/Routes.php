@@ -177,3 +177,10 @@ $routes->group('admin', function($routes) {
 });
 
 $routes->get('shared-images/(:any)', 'SharedImages::show/$1');
+
+$routes->get(
+    'qr-code/download-pdf',
+    'QrCodeController::downloadPdf'
+);
+
+
