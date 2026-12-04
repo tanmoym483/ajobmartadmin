@@ -980,4 +980,142 @@ public function viewPostalReceipt(int $id)
         ->setBody(file_get_contents($filePath));
 }
 
+
+public function getcustomers()
+{
+    $customers = $this->db->table('ajobmart_users')
+        ->select([
+            'id',
+            'user_id',
+            'name',
+            'mobile',
+            'email',
+            'password',
+            'reference',
+            'reference_status',
+            'status',
+            'email_verified',
+            'total_coupon_amount',
+            'created_at',
+            'updated_at'
+        ])
+        ->orderBy('id', 'DESC')
+        ->get()
+        ->getResultArray();
+
+    return view('customers/index', [
+        'title'     => 'Customers',
+        'customers' => $customers,
+    ]);
+}
+
+public function updateCustomerReference()
+{
+    $customerId = (int) $this->request->getPost('customer_id');
+
+    $reference = trim(
+        (string) $this->request->getPost('reference')
+    );
+
+    if ($customerId <= 0) {
+        return redirect()->back()
+            ->with('error', 'Invalid customer ID.');
+    }
+
+    if (strlen($reference) > 100) {
+        return redirect()->back()
+            ->with('error', 'Reference cannot exceed 100 characters.');
+    }
+
+    $customer = $this->db->table('ajobmart_users')
+        ->where('id', $customerId)
+        ->get()
+        ->getRowArray();
+
+    if (!$customer) {
+        return redirect()->back()
+            ->with('error', 'Customer not found.');
+    }
+
+    $this->db->table('ajobmart_users')
+        ->where('id', $customerId)
+        ->update([
+            'reference'  => $reference !== '' ? $reference : null,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+    return redirect()->back()
+        ->with('success', 'Customer reference updated successfully.');
+}
+
+public function updateCustomerField()
+{
+    $customerId = (int) $this->request->getPost('customer_id');
+    $field      = (string) $this->request->getPost('field');
+    $value      = trim((string) $this->request->getPost('value'));
+
+    $allowedFields = [
+        'reference',
+        'reference_status',
+    ];
+
+    if ($customerId <= 0 || !in_array($field, $allowedFields, true)) {
+        return $this->response->setJSON([
+            'status'   => false,
+            'message'  => 'Invalid request.',
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    if ($field === 'reference' && strlen($value) > 100) {
+        return $this->response->setJSON([
+            'status'   => false,
+            'message'  => 'Reference cannot exceed 100 characters.',
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    if (
+        $field === 'reference_status' &&
+        !in_array($value, ['pending', 'approved', 'rejected'], true)
+    ) {
+        return $this->response->setJSON([
+            'status'   => false,
+            'message'  => 'Invalid reference status.',
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    $exists = $this->db->table('ajobmart_users')
+        ->where('id', $customerId)
+        ->countAllResults();
+
+    if (!$exists) {
+        return $this->response->setJSON([
+            'status'   => false,
+            'message'  => 'Customer not found.',
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    $updated = $this->db->table('ajobmart_users')
+        ->where('id', $customerId)
+        ->update([
+            $field       => $value === '' && $field === 'reference'
+                ? null
+                : $value,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+    return $this->response->setJSON([
+        'status'   => $updated,
+        'message'  => $updated
+            ? 'Updated successfully.'
+            : 'No changes were made.',
+        'field'    => $field,
+        'value'    => $value,
+        'csrfHash' => csrf_hash(),
+    ]);
+}
+
 }

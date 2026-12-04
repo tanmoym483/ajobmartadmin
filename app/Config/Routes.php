@@ -114,6 +114,21 @@ $routes->post('catalog/(:segment)/bulk/save', 'Admin\CatalogManagementController
         'Admin\CatalogManagementController::existingAttributesJson'
     );
 
+    $routes->get(
+        'customers',
+        'ShippingAdmin::getcustomers'
+    );
+
+    $routes->post(
+    'customers/update-reference',
+    'ShippingAdmin::updateCustomerReference'
+);
+
+$routes->post(
+    'customers/update-field',
+    'ShippingAdmin::updateCustomerField'
+);
+
     // Category, Subcategory, Product Type, Attributes
     $routes->get('catalog/(:segment)', 'Admin\CatalogManagementController::index/$1');
 
