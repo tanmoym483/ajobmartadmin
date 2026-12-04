@@ -119,10 +119,6 @@ $routes->post('catalog/(:segment)/bulk/save', 'Admin\CatalogManagementController
         'ShippingAdmin::getcustomers'
     );
 
-    $routes->post(
-    'customers/update-reference',
-    'ShippingAdmin::updateCustomerReference'
-);
 
 $routes->post(
     'customers/update-field',

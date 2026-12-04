@@ -1009,44 +1009,44 @@ public function getcustomers()
     ]);
 }
 
-public function updateCustomerReference()
-{
-    $customerId = (int) $this->request->getPost('customer_id');
+// public function updateCustomerReference()
+// {
+//     $customerId = (int) $this->request->getPost('customer_id');
 
-    $reference = trim(
-        (string) $this->request->getPost('reference')
-    );
+//     $reference = trim(
+//         (string) $this->request->getPost('reference')
+//     );
 
-    if ($customerId <= 0) {
-        return redirect()->back()
-            ->with('error', 'Invalid customer ID.');
-    }
+//     if ($customerId <= 0) {
+//         return redirect()->back()
+//             ->with('error', 'Invalid customer ID.');
+//     }
 
-    if (strlen($reference) > 100) {
-        return redirect()->back()
-            ->with('error', 'Reference cannot exceed 100 characters.');
-    }
+//     if (strlen($reference) > 100) {
+//         return redirect()->back()
+//             ->with('error', 'Reference cannot exceed 100 characters.');
+//     }
 
-    $customer = $this->db->table('ajobmart_users')
-        ->where('id', $customerId)
-        ->get()
-        ->getRowArray();
+//     $customer = $this->db->table('ajobmart_users')
+//         ->where('id', $customerId)
+//         ->get()
+//         ->getRowArray();
 
-    if (!$customer) {
-        return redirect()->back()
-            ->with('error', 'Customer not found.');
-    }
+//     if (!$customer) {
+//         return redirect()->back()
+//             ->with('error', 'Customer not found.');
+//     }
 
-    $this->db->table('ajobmart_users')
-        ->where('id', $customerId)
-        ->update([
-            'reference'  => $reference !== '' ? $reference : null,
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
+//     $this->db->table('ajobmart_users')
+//         ->where('id', $customerId)
+//         ->update([
+//             'reference'  => $reference !== '' ? $reference : null,
+//             'updated_at' => date('Y-m-d H:i:s'),
+//         ]);
 
-    return redirect()->back()
-        ->with('success', 'Customer reference updated successfully.');
-}
+//     return redirect()->back()
+//         ->with('success', 'Customer reference updated successfully.');
+// }
 
 public function updateCustomerField()
 {
