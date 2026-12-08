@@ -125,6 +125,31 @@ $routes->post(
     'ShippingAdmin::updateCustomerField'
 );
 
+
+// =====================================
+// SELLER PAYMENT MANAGEMENT
+// =====================================
+
+$routes->get(
+    'seller-payments',
+    'ShippingAdminSellerPayments::index'
+);
+
+$routes->get(
+    'seller-payments/(:num)',
+    'ShippingAdminSellerPayments::details/$1'
+);
+
+$routes->post(
+    'seller-payments/(:num)/pay',
+    'ShippingAdminSellerPayments::pay/$1'
+);
+
+$routes->get(
+    'seller-payments/history',
+    'ShippingAdminSellerPayments::history'
+);
+
     // Category, Subcategory, Product Type, Attributes
     $routes->get('catalog/(:segment)', 'Admin\CatalogManagementController::index/$1');
 

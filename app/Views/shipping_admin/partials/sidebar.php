@@ -27,6 +27,14 @@ $menuItems = [
         'icon' => 'bi-shop',
         'match' => 'shipping-admin/sellers',
     ],
+
+    [
+        'label' => 'Seller Payments',
+        'url'   => 'shipping-admin/seller-payments',
+        'icon'  => 'bi-wallet2',
+        'match' => 'shipping-admin/seller-payments',
+    ],
+
     [
         'label' => 'Customers',
         'url' => 'shipping-admin/customers',
@@ -82,7 +90,10 @@ $shippingItems = [
 
     <?php foreach ($menuItems as $item): ?>
         <a href="<?= site_url($item['url']) ?>"
-           class="sidebar-link <?= $currentPath === $item['match'] ? 'active' : '' ?>">
+           class="sidebar-link <?= (
+                $currentPath === $item['match']
+                || str_starts_with($currentPath, $item['match'] . '/')
+            ) ? 'active' : '' ?>">
             <i class="bi <?= esc($item['icon']) ?>"></i>
             <span><?= esc($item['label']) ?></span>
         </a>

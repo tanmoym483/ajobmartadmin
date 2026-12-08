@@ -1,0 +1,273 @@
+
+<?= $this->extend('shipping_admin/layouts/main') ?>
+
+<?= $this->section('content') ?>
+
+<?php
+$money = static function ($amount) {
+    return '₹' . number_format((float) ($amount ?? 0), 2);
+};
+
+$stats = $stats ?? [];
+$payments = $payments ?? [];
+$status = $status ?? 'upcoming';
+?>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h3 class="admin-page-title">Seller Payments</h3>
+        <p class="admin-page-subtitle mb-0">
+            Manage seller earnings and payment records.
+        </p>
+    </div>
+
+    <a href="<?= site_url('shipping-admin/seller-payments/history') ?>"
+       class="btn btn-outline-primary">
+        <i class="bi bi-clock-history me-1"></i>
+        Payment History
+    </a>
+</div>
+
+<?php if (session()->getFlashdata('success')): ?>
+    <div class="alert alert-success alert-dismissible fade show">
+        <?= esc(session()->getFlashdata('success')) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+<?php endif; ?>
+
+<?php if (session()->getFlashdata('error')): ?>
+    <div class="alert alert-danger alert-dismissible fade show">
+        <?= esc(session()->getFlashdata('error')) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+<?php endif; ?>
+
+<!-- Summary cards -->
+<div class="row g-3 mb-4">
+
+    <div class="col-12 col-sm-6 col-xl-4">
+        <div class="admin-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-secondary small mb-2">
+                        Pending Seller Earnings
+                    </div>
+                    <div class="fs-4 fw-bold">
+                        <?= $money($stats['pending_amount'] ?? 0) ?>
+                    </div>
+                    <div class="small text-secondary">
+                        <?= (int) ($stats['pending_count'] ?? 0) ?> payment records
+                    </div>
+                </div>
+                <div class="admin-stat-icon bg-warning-subtle text-warning">
+                    <i class="bi bi-hourglass-split"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl-4">
+        <div class="admin-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-secondary small mb-2">
+                        Already Paid
+                    </div>
+                    <div class="fs-4 fw-bold">
+                        <?= $money($stats['paid_amount'] ?? 0) ?>
+                    </div>
+                    <div class="small text-secondary">
+                        <?= (int) ($stats['paid_count'] ?? 0) ?> payment records
+                    </div>
+                </div>
+                <div class="admin-stat-icon bg-success-subtle text-success">
+                    <i class="bi bi-check-circle"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-sm-6 col-xl-4">
+        <div class="admin-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-secondary small mb-2">
+                        Total Seller Earnings
+                    </div>
+                    <div class="fs-4 fw-bold">
+                        <?= $money($stats['total_amount'] ?? 0) ?>
+                    </div>
+                    <div class="small text-secondary">
+                        All recorded seller earnings
+                    </div>
+                </div>
+                <div class="admin-stat-icon bg-primary-subtle text-primary">
+                    <i class="bi bi-wallet2"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Tabs -->
+<div class="admin-card p-3 mb-4">
+    <div class="d-flex flex-wrap gap-2">
+
+        <a href="<?= site_url('shipping-admin/seller-payments?status=upcoming') ?>"
+           class="btn <?= $status === 'upcoming' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            <i class="bi bi-hourglass-split me-1"></i>
+            Upcoming Payments
+        </a>
+
+        <a href="<?= site_url('shipping-admin/seller-payments?status=ready') ?>"
+           class="btn <?= $status === 'ready' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            <i class="bi bi-check-circle me-1"></i>
+            Ready to Pay
+        </a>
+
+        <a href="<?= site_url('shipping-admin/seller-payments/history') ?>"
+           class="btn btn-outline-secondary">
+            <i class="bi bi-clock-history me-1"></i>
+            Already Paid
+        </a>
+
+    </div>
+</div>
+
+<!-- Payment table -->
+<div class="admin-card">
+
+    <div class="p-3 p-md-4 border-bottom">
+        <h5 class="fw-bold mb-1">
+            <?= $status === 'ready' ? 'Ready to Pay' : 'Upcoming Payments' ?>
+        </h5>
+        <div class="small text-secondary">
+            <?php if ($status === 'ready'): ?>
+                Payments that have completed the waiting period and meet payment conditions.
+            <?php else: ?>
+                Payments waiting for verified delivery, the seven-day period, or COD remittance.
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+
+            <thead class="table-light">
+                <tr>
+                    <th>Seller</th>
+                    <th>Order</th>
+                    <th>Payment Method</th>
+                    <th>Delivery Date</th>
+                    <th>Eligible Date</th>
+                    <th class="text-end">Seller Earning</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+            <?php if (!empty($payments)): ?>
+
+                <?php foreach ($payments as $payment): ?>
+
+                    <?php
+                    $sellerName = $payment['business_name']
+                        ?: $payment['owner_name']
+                        ?: 'Seller #' . $payment['seller_id'];
+
+                    $eligibleDate = !empty($payment['eligible_at'])
+                        ? date('d M Y', strtotime($payment['eligible_at']))
+                        : 'Awaiting delivery';
+
+                    $deliveredDate = !empty($payment['delivered_at'])
+                        ? date('d M Y', strtotime($payment['delivered_at']))
+                        : 'Not delivered';
+                    ?>
+
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">
+                                <?= esc($sellerName) ?>
+                            </div>
+                            <div class="small text-secondary">
+                                <?= esc($payment['email'] ?? '') ?>
+                            </div>
+                        </td>
+
+                        <td>
+                            <div class="fw-semibold">
+                                <?= esc($payment['order_number'] ?? ('#' . $payment['order_id'])) ?>
+                            </div>
+                            <div class="small text-secondary">
+                                Order ID: <?= (int) $payment['order_id'] ?>
+                            </div>
+                        </td>
+
+                        <td>
+                            <span class="badge bg-light text-dark border">
+                                <?= esc(strtoupper($payment['payment_method'] ?? '')) ?>
+                            </span>
+
+                            <?php if (($payment['payment_method'] ?? '') === 'cod'): ?>
+                                <div class="small text-secondary mt-1">
+                                    <?= esc(ucfirst($payment['order_payment_status'] ?? 'pending')) ?>
+                                </div>
+                            <?php endif; ?>
+                        </td>
+
+                        <td><?= esc($deliveredDate) ?></td>
+
+                        <td><?= esc($eligibleDate) ?></td>
+
+                        <td class="text-end fw-bold">
+                            <?= $money($payment['payout_amount']) ?>
+                        </td>
+
+                        <td>
+                            <?php if ($status === 'ready'): ?>
+                                <span class="badge bg-success-subtle text-success">
+                                    Ready to Pay
+                                </span>
+                            <?php else: ?>
+                                <span class="badge bg-warning-subtle text-warning">
+                                    Upcoming
+                                </span>
+                            <?php endif; ?>
+                        </td>
+
+                        <td class="text-end">
+                            <a href="<?= site_url('shipping-admin/seller-payments/' . (int) $payment['id']) ?>"
+                               class="btn btn-sm btn-outline-primary">
+                                View Details
+                                <i class="bi bi-arrow-right ms-1"></i>
+                            </a>
+                        </td>
+                    </tr>
+
+                <?php endforeach; ?>
+
+            <?php else: ?>
+
+                <tr>
+                    <td colspan="8" class="text-center text-secondary py-5">
+                        <i class="bi bi-wallet2 fs-2 d-block mb-2"></i>
+
+                        <?php if ($status === 'ready'): ?>
+                            No seller payments are ready to pay.
+                        <?php else: ?>
+                            No upcoming seller payments found.
+                        <?php endif; ?>
+                    </td>
+                </tr>
+
+            <?php endif; ?>
+
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<?= $this->endSection() ?>
