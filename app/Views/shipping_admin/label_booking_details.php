@@ -145,8 +145,11 @@ $statusClasses = [
                     <div class="card-body">
 
                         <form method="post"
-                              action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/approve') ?>"
-                              class="mb-3">
+                            action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/approve') ?>"
+                            class="mb-3 js-confirm-form"
+                            data-title="Approve Shipping Label?"
+                            data-text="Are you sure you want to approve this shipping label?"
+                            data-confirm="Yes, Approve">
 
                             <?= csrf_field() ?>
 
@@ -167,7 +170,11 @@ $statusClasses = [
                         <hr>
 
                         <form method="post"
-                              action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/reject') ?>">
+                            action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/reject') ?>"
+                            class="js-confirm-form"
+                            data-title="Reject Shipping Label?"
+                            data-text="Are you sure you want to reject this shipping label?"
+                            data-confirm="Yes, Reject">
 
                             <?= csrf_field() ?>
 
@@ -228,8 +235,12 @@ $statusClasses = [
                         </div>
 
                         <form method="post"
-                              action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/book') ?>"
-                              enctype="multipart/form-data">
+                            action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/book') ?>"
+                            enctype="multipart/form-data"
+                            class="js-confirm-form"
+                            data-title="Save India Post Booking?"
+                            data-text="Please confirm that the booking information is correct."
+                            data-confirm="Yes, Save Booking">
 
                             <?= csrf_field() ?>
 
@@ -522,7 +533,11 @@ $statusClasses = [
                             </div>
 
                             <form method="post"
-                                action="<?= site_url('shipping-admin/orders/' . (int) $booking['order_id'] . '/mark-cod-collected') ?>">
+                                action="<?= site_url('shipping-admin/orders/' . (int) $booking['order_id'] . '/mark-cod-collected') ?>"
+                                class="js-confirm-form"
+                                data-title="Confirm COD Payment?"
+                                data-text="Confirm that the full COD amount has actually been collected and remitted."
+                                data-confirm="Yes, Confirm Payment">
 
                                 <?= csrf_field() ?>
 
@@ -566,7 +581,11 @@ $statusClasses = [
                         <div class="card-body">
 
                             <form method="post"
-                                  action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/status') ?>">
+                                action="<?= site_url('shipping-admin/label-bookings/' . (int) $booking['id'] . '/status') ?>"
+                                class="js-confirm-form"
+                                data-title="Update Shipment Status?"
+                                data-text="Are you sure you want to change the shipment status?"
+                                data-confirm="Yes, Update Status">
 
                                 <?= csrf_field() ?>
 
@@ -605,5 +624,58 @@ $statusClasses = [
     </div>
 
 </div>
+
+
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    document.querySelectorAll('.js-confirm-form').forEach(function (form) {
+
+        form.addEventListener('submit', function (event) {
+
+            if (form.dataset.confirmed === 'true') {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (typeof Swal === 'undefined') {
+                if (confirm(form.dataset.text || 'Are you sure?')) {
+                    form.dataset.confirmed = 'true';
+                    form.submit();
+                }
+                return;
+            }
+
+            Swal.fire({
+                title: form.dataset.title || 'Are you sure?',
+                text: form.dataset.text || 'Please confirm this action.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#198754',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: form.dataset.confirm || 'Yes, Continue',
+                cancelButtonText: 'Cancel',
+                reverseButtons: true,
+                allowOutsideClick: false
+            }).then(function (result) {
+
+                if (result.isConfirmed) {
+                    form.dataset.confirmed = 'true';
+                    form.submit();
+                }
+
+            });
+
+        });
+
+    });
+
+});
+</script>
+
 
 <?= $this->endSection() ?>
