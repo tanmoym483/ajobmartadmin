@@ -773,70 +773,292 @@ public function updatePostalStatus(int $id)
 {
     $booking = $this->labelBookings->find($id);
 
-    if (!$booking || !in_array($booking['admin_status'], ['booked', 'shipped'], true)) {
+    if (
+        !$booking ||
+        !in_array($booking['admin_status'], ['booked', 'shipped'], true)
+    ) {
         return redirect()->back()
             ->with('error', 'This shipment cannot be updated.');
     }
 
-    $status = $this->request->getPost('admin_status');
+    $status = trim((string) $this->request->getPost('admin_status'));
 
     if (!in_array($status, ['shipped', 'delivered'], true)) {
         return redirect()->back()
             ->with('error', 'Invalid shipment status.');
     }
 
-    if ($status === 'delivered' && $booking['admin_status'] !== 'shipped') {
+    if (
+        $status === 'delivered' &&
+        $booking['admin_status'] !== 'shipped'
+    ) {
         return redirect()->back()
             ->with('error', 'Mark the parcel as shipped before marking it delivered.');
     }
 
-    $data = ['admin_status' => $status];
+    $now = date('Y-m-d H:i:s');
+    $orderId = (int) $booking['order_id'];
+    $sellerId = (int) $booking['seller_id'];
 
-    if ($status === 'shipped') {
-        $data['shipped_at'] = date('Y-m-d H:i:s');
-    } else {
-        $data['delivered_at'] = date('Y-m-d H:i:s');
+    $this->db->transBegin();
+
+    try {
+
+        // 1. Update admin shipping booking.
+        $bookingData = [
+            'admin_status' => $status,
+        ];
+
+        if ($status === 'shipped') {
+            $bookingData['shipped_at'] = $now;
+        } else {
+            $bookingData['delivered_at'] = $now;
+        }
+
+        $this->labelBookings->update($id, $bookingData);
+
+        // 2. Update seller fulfillment.
+        $fulfillment = $this->db
+            ->table('ajobmart_seller_order_fulfillments')
+            ->where('seller_id', $sellerId)
+            ->where('order_id', $orderId)
+            ->get()
+            ->getRowArray();
+
+        $fulfillmentData = [
+            'seller_status' => $status,
+            'courier_name' => 'India Post',
+            'tracking_number' => $booking['consignment_number'],
+            'updated_at' => $now,
+        ];
+
+        if ($status === 'shipped') {
+            $fulfillmentData['shipped_at'] = $now;
+        } else {
+            $fulfillmentData['delivered_at'] = $now;
+        }
+
+        if ($fulfillment) {
+
+            $this->db->table('ajobmart_seller_order_fulfillments')
+                ->where('id', $fulfillment['id'])
+                ->update($fulfillmentData);
+
+        } else {
+
+            $fulfillmentData['seller_id'] = $sellerId;
+            $fulfillmentData['order_id'] = $orderId;
+            $fulfillmentData['created_at'] = $now;
+
+            $this->db->table('ajobmart_seller_order_fulfillments')
+                ->insert($fulfillmentData);
+        }
+
+        // 3. Count all sellers participating in this order.
+        $sellerStats = $this->db->query("
+            SELECT
+                COUNT(DISTINCT p.seller_id) AS total_sellers,
+
+                COUNT(DISTINCT CASE
+                    WHEN f.seller_status IN ('shipped', 'delivered')
+                    THEN p.seller_id
+                END) AS shipped_sellers,
+
+                COUNT(DISTINCT CASE
+                    WHEN f.seller_status = 'delivered'
+                    THEN p.seller_id
+                END) AS delivered_sellers
+
+            FROM ajobmart_order_items oi
+
+            INNER JOIN ajobmart_products p
+                ON p.id = oi.product_id
+
+            LEFT JOIN ajobmart_seller_order_fulfillments f
+                ON f.order_id = oi.order_id
+                AND f.seller_id = p.seller_id
+
+            WHERE oi.order_id = ?
+        ", [$orderId])->getRowArray();
+
+        $totalSellers = (int) ($sellerStats['total_sellers'] ?? 0);
+        $shippedSellers = (int) ($sellerStats['shipped_sellers'] ?? 0);
+        $deliveredSellers = (int) ($sellerStats['delivered_sellers'] ?? 0);
+
+        // 4. Determine main order status.
+        $mainOrderStatus = null;
+
+        if (
+            $totalSellers > 0 &&
+            $deliveredSellers === $totalSellers
+        ) {
+            $mainOrderStatus = 'delivered';
+
+        } elseif (
+            $totalSellers > 0 &&
+            $shippedSellers === $totalSellers
+        ) {
+            $mainOrderStatus = 'shipped';
+        }
+
+        // 5. Update main order status.
+        if ($mainOrderStatus !== null) {
+
+            $this->db->table('ajobmart_orders')
+                ->where('id', $orderId)
+                ->whereNotIn('order_status', ['cancelled'])
+                ->update([
+                    'order_status' => $mainOrderStatus,
+                    'updated_at' => $now,
+                ]);
+        }
+
+        // 6. Check transaction.
+        if ($this->db->transStatus() === false) {
+            throw new \RuntimeException('Database update failed.');
+        }
+
+        $this->db->transCommit();
+
+    } catch (\Throwable $e) {
+
+        $this->db->transRollback();
+
+        log_message('error', 'Postal status update failed: ' . $e->getMessage());
+
+        return redirect()->back()
+            ->with('error', 'Unable to update shipment status. Please try again.');
     }
 
-    $this->labelBookings->update($id, $data);
-
-    // Synchronize the seller's existing fulfillment record.
-    $fulfillment = $this->db->table('ajobmart_seller_order_fulfillments')
-        ->where('seller_id', $booking['seller_id'])
-        ->where('order_id', $booking['order_id'])
-        ->get()
-        ->getRowArray();
-
-    $fulfillmentData = [
-        'seller_status' => $status,
-        'courier_name' => 'India Post',
-        'tracking_number' => $booking['consignment_number'],
-        'updated_at' => date('Y-m-d H:i:s'),
-    ];
-
-    if ($status === 'shipped') {
-        $fulfillmentData['shipped_at'] = date('Y-m-d H:i:s');
-    } else {
-        $fulfillmentData['delivered_at'] = date('Y-m-d H:i:s');
-    }
-
-    if ($fulfillment) {
-        $this->db->table('ajobmart_seller_order_fulfillments')
-            ->where('id', $fulfillment['id'])
-            ->update($fulfillmentData);
-    } else {
-        $fulfillmentData['seller_id'] = $booking['seller_id'];
-        $fulfillmentData['order_id'] = $booking['order_id'];
-        $fulfillmentData['created_at'] = date('Y-m-d H:i:s');
-
-        $this->db->table('ajobmart_seller_order_fulfillments')
-            ->insert($fulfillmentData);
-    }
-
-    return redirect()->to(site_url('shipping-admin/label-bookings/' . $id))
-        ->with('success', 'Shipment status updated successfully.');
+    return redirect()->to(
+        site_url('shipping-admin/label-bookings/' . $id)
+    )->with('success', 'Shipment and order status updated successfully.');
 }
 
+
+
+/*
+|--------------------------------------------------------------------------
+| COD PAYMENT COLLECTION
+|--------------------------------------------------------------------------
+*/
+
+public function markCodCollected(int $orderId)
+{
+    $orderId = (int) $orderId;
+
+    if ($orderId <= 0) {
+        return redirect()->back()
+            ->with('error', 'Invalid order.');
+    }
+
+    $collectedAmount = $this->request->getPost('collected_amount');
+
+    if (
+        $collectedAmount === null ||
+        $collectedAmount === '' ||
+        !is_numeric($collectedAmount) ||
+        !is_finite((float) $collectedAmount) ||
+        (float) $collectedAmount < 0
+    ) {
+        return redirect()->back()
+            ->with('error', 'Enter a valid collected amount.');
+    }
+
+    $this->db->transBegin();
+
+    try {
+
+        // Lock the order while processing payment confirmation.
+        $order = $this->db->query(
+            "SELECT id, payment_method, payment_status,
+                    order_status, total_amount
+             FROM ajobmart_orders
+             WHERE id = ?
+             FOR UPDATE",
+            [$orderId]
+        )->getRowArray();
+
+        if (!$order) {
+            throw new \RuntimeException('Order not found.');
+        }
+
+        $paymentMethod = strtolower(trim(
+            (string) $order['payment_method']
+        ));
+
+        $isCod = in_array($paymentMethod, [
+            'cod',
+            'cash_on_delivery',
+            'cash on delivery',
+        ], true);
+
+        if (!$isCod) {
+            throw new \RuntimeException(
+                'This order is not a Cash on Delivery order.'
+            );
+        }
+
+        if ($order['payment_status'] === 'paid') {
+            throw new \RuntimeException(
+                'Payment has already been collected.'
+            );
+        }
+
+        if ($order['payment_status'] !== 'pending') {
+            throw new \RuntimeException(
+                'This COD payment cannot be updated from its current status.'
+            );
+        }
+
+        if ($order['order_status'] !== 'delivered') {
+            throw new \RuntimeException(
+                'The order must be delivered before confirming COD collection.'
+            );
+        }
+
+        $expectedAmount = round((float) $order['total_amount'], 2);
+        $actualAmount = round((float) $collectedAmount, 2);
+
+        if (abs($expectedAmount - $actualAmount) > 0.009) {
+            throw new \RuntimeException(
+                'Collected amount must match the COD amount of ₹' .
+                number_format($expectedAmount, 2) . '.'
+            );
+        }
+
+        // Confirm COD payment on the main order.
+        $updated = $this->db->table('ajobmart_orders')
+            ->where('id', $orderId)
+            ->where('payment_status', 'pending')
+            ->update([
+                'payment_status' => 'paid',
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+        if (!$updated) {
+            throw new \RuntimeException(
+                'Unable to update COD payment status.'
+            );
+        }
+
+        if ($this->db->transStatus() === false) {
+            throw new \RuntimeException('Database transaction failed.');
+        }
+
+        $this->db->transCommit();
+
+    } catch (\Throwable $e) {
+
+        $this->db->transRollback();
+
+        return redirect()->back()
+            ->with('error', $e->getMessage());
+    }
+
+    return redirect()->back()
+        ->with('success', 'COD payment successfully marked as collected.');
+}
 
 
 /*

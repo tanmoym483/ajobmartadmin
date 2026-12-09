@@ -150,6 +150,11 @@ $routes->get(
     'ShippingAdminSellerPayments::history'
 );
 
+$routes->post(
+    'orders/(:num)/mark-cod-collected',
+    'ShippingAdmin::markCodCollected/$1'
+);
+
     // Category, Subcategory, Product Type, Attributes
     $routes->get('catalog/(:segment)', 'Admin\CatalogManagementController::index/$1');
 

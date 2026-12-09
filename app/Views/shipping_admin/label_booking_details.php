@@ -343,14 +343,30 @@ $statusClasses = [
 
                                 <div class="col-md-6">
                                     <label class="form-label">COD Amount (₹)</label>
+                                <?php
+                                $isCod = in_array(
+                                    strtolower(trim($booking['payment_method'] ?? '')),
+                                    ['cod', 'cash_on_delivery', 'cash on delivery'],
+                                    true
+                                );
+                                ?>
 
-                                    <input type="number"
-                                           name="cod_amount"
-                                           class="form-control"
-                                           min="0"
-                                           step="0.01"
-                                           value="<?= esc($booking['payment_method'] === 'cod' ? '' : '0') ?>"
-                                           placeholder="0.00">
+                                <input type="number"
+                                    name="cod_amount"
+                                    class="form-control"
+                                    min="0"
+                                    step="0.01"
+                                    value="<?= $isCod
+                                        ? esc(number_format((float) ($booking['cod_amount'] ?? $booking['total_amount'] ?? 0), 2, '.', ''))
+                                        : '0.00' ?>"
+                                    placeholder="0.00">
+
+
+                                **Result:**
+                                - COD order → automatically fills the COD amount.
+                                - Online payment order → automatically fills `0.00`.
+
+                                The preferred source is `$booking['cod_amount']`, with `$booking['total_amount']` as a fallback. Ensure `total_amount` is included in the booking data returned by your controller if you want that fallback to work.
                                 </div>
 
                                 <div class="col-md-6">
@@ -467,6 +483,77 @@ $statusClasses = [
 
                     </div>
                 </div>
+
+
+                <?php
+                $isCod = in_array(
+                    strtolower(trim($booking['payment_method'] ?? '')),
+                    ['cod', 'cash_on_delivery', 'cash on delivery'],
+                    true
+                );
+
+                $isPaymentPending = strtolower(trim($booking['payment_status'] ?? '')) === 'pending';
+                ?>
+
+                <?php if ($status === 'delivered' && $isCod && $isPaymentPending): ?>
+
+                    <div class="card border-0 shadow-sm mb-4">
+
+                        <div class="card-header bg-white py-3">
+                            <h6 class="mb-0">
+                                <i class="bi bi-cash-coin me-1"></i>
+                                COD Payment Collection
+                            </h6>
+                        </div>
+
+                        <div class="card-body">
+
+                            <div class="alert alert-warning">
+                                <strong>Important:</strong>
+                                Confirm that the COD amount has actually been collected
+                                and remitted before marking this order as paid.
+                            </div>
+
+                            <div class="mb-3">
+                                <small class="text-muted">COD Amount</small>
+                                <div class="fs-4 fw-bold text-success">
+                                    ₹<?= number_format((float) ($booking['cod_amount'] ?? 0), 2) ?>
+                                </div>
+                            </div>
+
+                            <form method="post"
+                                action="<?= site_url('shipping-admin/orders/' . (int) $booking['order_id'] . '/mark-cod-collected') ?>">
+
+                                <?= csrf_field() ?>
+
+                                <input type="hidden"
+                                    name="collected_amount"
+                                    value="<?= esc(number_format((float) ($booking['cod_amount'] ?? 0), 2, '.', '')) ?>">
+
+                                <button type="submit"
+                                        class="btn btn-success w-100"
+                                        onclick="return confirm('Have you confirmed that the full COD amount has been collected and remitted?');">
+
+                                    <i class="bi bi-check-circle me-1"></i>
+                                    Confirm COD Payment Collected
+
+                                </button>
+
+                            </form>
+
+                        </div>
+
+                    </div>
+
+                <?php elseif ($status === 'delivered' && $isCod && !$isPaymentPending): ?>
+
+                    <div class="alert alert-success">
+                        <i class="bi bi-check-circle-fill me-1"></i>
+                        COD payment has already been marked as paid.
+                    </div>
+
+                <?php endif; ?>
+
 
                 <?php if (in_array($status, ['booked', 'shipped'], true)): ?>
 

@@ -117,6 +117,7 @@ class ShippingLabelBookingModel extends Model
                 'o.payment_method',
                 'o.payment_status',
                 'o.order_status',
+                'o.total_amount',
             ])
             ->join(
                 'ajobmart_seller_order_labels l',
