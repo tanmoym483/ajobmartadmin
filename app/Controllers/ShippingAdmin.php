@@ -641,6 +641,7 @@ public function rejectLabel(int $id)
 |--------------------------------------------------------------------------
 */
 
+
 public function savePostalBooking(int $id)
 {
     $booking = $this->labelBookings->find($id);
@@ -650,16 +651,19 @@ public function savePostalBooking(int $id)
             ->with('error', 'Only approved labels can be booked.');
     }
 
-    $service = $this->request->getPost('booking_service');
+    $service = (string) $this->request->getPost('booking_service');
 
-    if (!in_array($service, ['india_post_parcel', 'india_post_speed_post'], true)) {
+    if (!in_array($service, [
+        'india_post_parcel',
+        'india_post_speed_post'
+    ], true)) {
         return redirect()->back()
             ->withInput()
             ->with('error', 'Select a valid India Post service.');
     }
 
     $consignment = trim((string) $this->request->getPost('consignment_number'));
-    $bookingDate = $this->request->getPost('booking_date');
+    $bookingDate = trim((string) $this->request->getPost('booking_date'));
     $postOffice = trim((string) $this->request->getPost('booking_post_office'));
 
     $weight = (int) $this->request->getPost('parcel_weight_grams');
@@ -671,11 +675,14 @@ public function savePostalBooking(int $id)
 
     if (
         $consignment === '' ||
-        !$bookingDate ||
+        $bookingDate === '' ||
         $postOffice === '' ||
         $weight <= 0 ||
         $postage < 0 ||
-        $codAmount < 0
+        $codAmount < 0 ||
+        $length < 0 ||
+        $width < 0 ||
+        $height < 0
     ) {
         return redirect()->back()
             ->withInput()
@@ -690,15 +697,39 @@ public function savePostalBooking(int $id)
             ->with('error', 'Invalid booking date.');
     }
 
-    if ($length < 0 || $width < 0 || $height < 0) {
+    $orderId = (int) $booking['order_id'];
+    $sellerId = (int) $booking['seller_id'];
+
+    if ($orderId <= 0 || $sellerId <= 0) {
         return redirect()->back()
-            ->withInput()
-            ->with('error', 'Parcel dimensions cannot be negative.');
+            ->with('error', 'Invalid order or seller reference.');
     }
 
-    // Receipt is optional, but if provided it must be a PDF or image.
-    $receipt = $this->request->getFile('postal_receipt');
+    // Confirm the customer-selected courier is India Post.
+    $shipment = $this->db->table('ajobmart_order_shipments')
+        ->where('order_id', $orderId)
+        ->where('seller_id', $sellerId)
+        ->where('courier_code', 'india_post')
+        ->get()
+        ->getRowArray();
+
+    if (!$shipment) {
+        return redirect()->back()
+            ->with('error', 'The corresponding India Post shipment was not found. Check the selected courier.');
+    }
+
+    // Do not silently replace an existing consignment number.
+    if (
+        !empty($shipment['awb_number']) &&
+        $shipment['awb_number'] !== $consignment
+    ) {
+        return redirect()->back()
+            ->with('error', 'A different consignment number is already saved for this shipment.');
+    }
+
+    // Optional receipt upload.
     $receiptPath = null;
+    $receipt = $this->request->getFile('postal_receipt');
 
     if ($receipt && $receipt->isValid() && !$receipt->hasMoved()) {
         $allowedMimeTypes = [
@@ -719,8 +750,9 @@ public function savePostalBooking(int $id)
 
         $uploadPath = WRITEPATH . 'uploads/postal-receipts/';
 
-        if (!is_dir($uploadPath)) {
-            mkdir($uploadPath, 0750, true);
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0750, true) && !is_dir($uploadPath)) {
+            return redirect()->back()
+                ->with('error', 'Unable to create receipt upload directory.');
         }
 
         $newName = $receipt->getRandomName();
@@ -733,7 +765,9 @@ public function savePostalBooking(int $id)
         $receiptPath = 'uploads/postal-receipts/' . $newName;
     }
 
-    $data = [
+    $now = date('Y-m-d H:i:s');
+
+    $bookingData = [
         'admin_status' => 'booked',
         'booking_service' => $service,
         'consignment_number' => $consignment,
@@ -746,21 +780,54 @@ public function savePostalBooking(int $id)
         'postage_amount' => $postage,
         'cod_amount' => $codAmount,
         'booked_by' => (int) session()->get('shipping_admin_id'),
-        'booked_at' => date('Y-m-d H:i:s'),
+        'booked_at' => $now,
     ];
 
     if ($receiptPath !== null) {
-        $data['postal_receipt_path'] = $receiptPath;
+        $bookingData['postal_receipt_path'] = $receiptPath;
     }
 
-    if (!$this->labelBookings->update($id, $data)) {
+    $this->db->transBegin();
+
+    try {
+        // 1. Update the admin's manual booking record.
+        if (!$this->labelBookings->update($id, $bookingData)) {
+            throw new \RuntimeException('Unable to update the India Post booking record.');
+        }
+
+        // 2. Update the shipment selected by the customer.
+        $shipmentUpdated = $this->db->table('ajobmart_order_shipments')
+            ->where('order_id', $orderId)
+            ->where('seller_id', $sellerId)
+            ->where('courier_code', 'india_post')
+            ->update([
+                'awb_number' => $consignment,
+                'booking_status' => 'booked',
+            ]);
+
+        if (!$shipmentUpdated) {
+            throw new \RuntimeException('Unable to update the selected shipment record.');
+        }
+
+        if ($this->db->transStatus() === false) {
+            throw new \RuntimeException('Database transaction failed.');
+        }
+
+        $this->db->transCommit();
+
+    } catch (\Throwable $e) {
+        $this->db->transRollback();
+
+        log_message('error', 'India Post booking save failed: ' . $e->getMessage());
+
         return redirect()->back()
-            ->with('error', 'Unable to save India Post booking.');
+            ->with('error', 'Unable to save the India Post booking. Check the application logs.');
     }
 
     return redirect()->to(site_url('shipping-admin/label-bookings/' . $id))
-        ->with('success', 'India Post booking details saved successfully.');
+        ->with('success', 'India Post booking saved. The seller shipment now has its consignment number.');
 }
+
 
 
 /*
@@ -816,6 +883,24 @@ public function updatePostalStatus(int $id)
         }
 
         $this->labelBookings->update($id, $bookingData);
+
+
+        // Update the shared seller shipment status.
+        $shipmentStatus = $status === 'shipped' ? 'shipped' : 'delivered';
+
+        $shipmentUpdated = $this->db->table('ajobmart_order_shipments')
+            ->where('order_id', $orderId)
+            ->where('seller_id', $sellerId)
+            ->where('courier_code', 'india_post')
+            ->where('awb_number', $booking['consignment_number'])
+            ->update([
+                'booking_status' => $shipmentStatus,
+            ]);
+
+        if (!$shipmentUpdated) {
+            throw new \RuntimeException('Unable to update the India Post shipment status.');
+        }
+
 
         // 2. Update seller fulfillment.
         $fulfillment = $this->db
@@ -1212,7 +1297,6 @@ public function getcustomers()
             'name',
             'mobile',
             'email',
-            'password',
             'reference',
             'reference_status',
             'status',
