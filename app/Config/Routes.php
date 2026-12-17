@@ -155,6 +155,8 @@ $routes->post(
     'ShippingAdmin::markCodCollected/$1'
 );
 
+
+
     // Category, Subcategory, Product Type, Attributes
     $routes->get('catalog/(:segment)', 'Admin\CatalogManagementController::index/$1');
 
@@ -177,7 +179,11 @@ $routes->post(
 
 });
 
-
+$routes->get(
+    'shipping-admin/seller-payments/export',
+    'ShippingAdminSellerPayments::exportReady',
+    ['filter' => 'shippingadminauth']
+);
 // =========================================
 // ADMIN ORDER MANAGEMENT
 // =========================================

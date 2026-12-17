@@ -21,7 +21,7 @@ class Encryption extends BaseConfig
      * You need to ensure it is long enough for the cipher and mode you plan to use.
      * See the user guide for more info.
      */
-    public string $key = '';
+    public string $key = 'c94258519aad766a04212d1342806e7cf4d87e2b6f47e058fd20dedad12d6793';
 
     /**
      * --------------------------------------------------------------------------

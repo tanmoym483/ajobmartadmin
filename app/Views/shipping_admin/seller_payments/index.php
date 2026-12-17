@@ -21,11 +21,23 @@ $status = $status ?? 'upcoming';
         </p>
     </div>
 
-    <a href="<?= site_url('shipping-admin/seller-payments/history') ?>"
-       class="btn btn-outline-primary">
-        <i class="bi bi-clock-history me-1"></i>
-        Payment History
-    </a>
+    <div class="d-flex gap-2 flex-wrap">
+
+        <?php if ($status === 'ready'): ?>
+            <a href="<?= site_url('shipping-admin/seller-payments/export') ?>"
+            class="btn btn-success">
+                <i class="bi bi-file-earmark-excel me-1"></i>
+                Download Excel Sheet
+            </a>
+        <?php endif; ?>
+
+        <a href="<?= site_url('shipping-admin/seller-payments/history') ?>"
+        class="btn btn-outline-primary">
+            <i class="bi bi-clock-history me-1"></i>
+            Payment History
+        </a>
+
+    </div>
 </div>
 
 <?php if (session()->getFlashdata('success')): ?>
@@ -159,6 +171,8 @@ $status = $status ?? 'upcoming';
                     <th>Seller</th>
                     <th>Order</th>
                     <th>Payment Method</th>
+                    <th>Bank Details</th>
+                    <th>Bank Verification</th>
                     <th>Delivery Date</th>
                     <th>Eligible Date</th>
                     <th class="text-end">Seller Earning</th>
@@ -225,6 +239,51 @@ $status = $status ?? 'upcoming';
                         <td class="text-end fw-bold">
                             <?= $money($payment['payout_amount']) ?>
                         </td>
+                        
+                        <td>
+                            <?php if (!empty($payment['bank_name'])): ?>
+
+                                <div class="fw-semibold">
+                                    <?= esc($payment['account_holder_name'] ?? '') ?>
+                                </div>
+
+                                <div class="small text-secondary">
+                                    <?= esc($payment['bank_name']) ?>
+                                </div>
+
+                                <div class="small">
+                                    A/C: ****<?= esc($payment['account_last_four'] ?? '') ?>
+                                </div>
+
+                                <div class="small text-secondary">
+                                    IFSC: <?= esc($payment['ifsc_code'] ?? '') ?>
+                                </div>
+
+                            <?php else: ?>
+
+                                <span class="text-danger small">
+                                    Bank details not added
+                                </span>
+
+                            <?php endif; ?>
+                        </td>
+
+                        <td>
+                            <?php
+                            $bankStatus = $payment['bank_verification_status'] ?? 'not_added';
+
+                            $bankBadge = match ($bankStatus) {
+                                'verified' => 'bg-success-subtle text-success',
+                                'rejected' => 'bg-danger-subtle text-danger',
+                                'pending'  => 'bg-warning-subtle text-warning',
+                                default    => 'bg-secondary-subtle text-secondary',
+                            };
+                            ?>
+
+                            <span class="badge <?= $bankBadge ?>">
+                                <?= esc(ucfirst(str_replace('_', ' ', $bankStatus))) ?>
+                            </span>
+                        </td>
 
                         <td>
                             <?php if ($status === 'ready'): ?>
@@ -252,7 +311,7 @@ $status = $status ?? 'upcoming';
             <?php else: ?>
 
                 <tr>
-                    <td colspan="8" class="text-center text-secondary py-5">
+                    <td colspan="10" class="text-center text-secondary py-5">
                         <i class="bi bi-wallet2 fs-2 d-block mb-2"></i>
 
                         <?php if ($status === 'ready'): ?>

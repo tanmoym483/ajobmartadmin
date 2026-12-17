@@ -268,7 +268,15 @@ class ShippingAdminSellerPayments extends BaseController
                 s.owner_name,
                 s.business_name,
                 s.email,
-                s.phone
+                s.phone,
+
+                bd.account_holder_name,
+                bd.bank_name,
+                bd.account_last_four,
+                bd.ifsc_code,
+                bd.branch_name,
+                bd.account_type,
+                bd.verification_status AS bank_verification_status
             ")
             ->join(
                 'ajobmart_orders o',
@@ -278,6 +286,11 @@ class ShippingAdminSellerPayments extends BaseController
             ->join(
                 'sellers s',
                 's.id = p.seller_id',
+                'left'
+            )
+            ->join(
+                'seller_bank_details bd',
+                'bd.seller_id = p.seller_id',
                 'left'
             );
     }
@@ -390,5 +403,194 @@ private function getPaymentStats(): array
 
     return $row ?? [];
 }
+
+
+/**
+ * Export eligible, bank-verified seller payouts.
+ * CSV can be opened in Microsoft Excel.
+ */
+public function exportReady()
+{
+    if (!$this->request->is('get')) {
+        return redirect()->to(site_url('shipping-admin/seller-payments'));
+    }
+
+    if ((int) session()->get('shipping_admin_id') <= 0) {
+        return redirect()->to(site_url('shipping-admin/login'));
+    }
+
+    $this->syncDeliveredPayouts();
+
+    $rows = $this->db->table('ajobmart_seller_payouts p')
+        ->select("
+            p.id AS payout_id,
+            p.order_id,
+            p.seller_id,
+            p.payout_amount,
+            p.delivered_at,
+            p.eligible_at,
+
+            o.order_number,
+            o.payment_method,
+
+            s.owner_name,
+            s.business_name,
+            s.email,
+            s.phone,
+
+            bd.account_holder_name,
+            bd.bank_name,
+            bd.account_number_encrypted,
+            bd.account_last_four,
+            bd.ifsc_code,
+            bd.branch_name,
+            bd.account_type
+        ")
+        ->join('ajobmart_orders o', 'o.id = p.order_id', 'inner')
+        ->join('sellers s', 's.id = p.seller_id', 'inner')
+        ->join('seller_bank_details bd', 'bd.seller_id = p.seller_id', 'inner')
+        ->where('p.payment_status', 'pending')
+        ->where('p.delivered_at IS NOT NULL', null, false)
+        ->where('p.eligible_at <= NOW()', null, false)
+        ->where('o.order_status !=', 'cancelled')
+        ->where('bd.verification_status', 'verified')
+        ->groupStart()
+            ->where('o.payment_method !=', 'cod')
+            ->orWhere('o.payment_status', 'paid')
+        ->groupEnd()
+        ->orderBy('p.eligible_at', 'ASC')
+        ->orderBy('p.id', 'ASC')
+        ->get()
+        ->getResultArray();
+
+    if (empty($rows)) {
+        return redirect()
+            ->to(site_url('shipping-admin/seller-payments?status=ready'))
+            ->with('error', 'No eligible verified seller payments found.');
+    }
+
+    $encrypter = service('encrypter');
+
+    $stream = fopen('php://temp', 'r+');
+
+    // UTF-8 BOM helps Excel display Indian names correctly.
+    fwrite($stream, "\xEF\xBB\xBF");
+
+    fputcsv($stream, [
+        'Payout ID',
+        'Order ID',
+        'Order Number',
+        'Seller ID',
+        'Seller Name',
+        'Business Name',
+        'Seller Email',
+        'Seller Mobile',
+        'Account Holder Name',
+        'Bank Name',
+        'Account Number',
+        'IFSC Code',
+        'Branch Name',
+        'Account Type',
+        'Payment Method',
+        'Delivered At',
+        'Eligible At',
+        'Payout Amount (INR)',
+    ]);
+
+    foreach ($rows as $row) {
+
+        $encrypted = $row['account_number_encrypted'] ?? '';
+
+        if ($encrypted === '') {
+            fclose($stream);
+
+            log_message(
+                'error',
+                'Seller payout export failed: encrypted bank account missing for payout ID ' .
+                (int) $row['payout_id']
+            );
+
+            return redirect()
+                ->to(site_url('shipping-admin/seller-payments?status=ready'))
+                ->with('error', 'A verified seller account is missing encrypted bank details.');
+        }
+
+        try {
+            $cipherText = base64_decode($encrypted, true);
+
+            if ($cipherText === false) {
+                throw new \RuntimeException('Invalid encrypted account data.');
+            }
+
+            $accountNumber = $encrypter->decrypt($cipherText);
+
+        } catch (\Throwable $e) {
+            fclose($stream);
+
+            log_message(
+                'error',
+                'Seller payout export decryption failed for payout ID ' .
+                (int) $row['payout_id'] . ': ' . $e->getMessage()
+            );
+
+            return redirect()
+                ->to(site_url('shipping-admin/seller-payments?status=ready'))
+                ->with('error', 'Unable to decrypt a seller bank account. Check encryption configuration.');
+        }
+
+        $sellerName = $row['business_name']
+            ?: $row['owner_name']
+            ?: 'Seller #' . $row['seller_id'];
+
+        // Prevent spreadsheet formula injection in text fields.
+        $safe = static function ($value) {
+            $value = (string) ($value ?? '');
+
+            if (preg_match('/^[\s]*[=+\-@]/', $value)) {
+                return "'" . $value;
+            }
+
+            return $value;
+        };
+
+        fputcsv($stream, [
+            (int) $row['payout_id'],
+            (int) $row['order_id'],
+            $safe($row['order_number']),
+            (int) $row['seller_id'],
+            $safe($sellerName),
+            $safe($row['business_name']),
+            $safe($row['email']),
+            $safe($row['phone']),
+            $safe($row['account_holder_name']),
+            $safe($row['bank_name']),
+            $safe($accountNumber),
+            $safe($row['ifsc_code']),
+            $safe($row['branch_name']),
+            $safe($row['account_type']),
+            strtoupper($safe($row['payment_method'])),
+            $row['delivered_at'],
+            $row['eligible_at'],
+            number_format((float) $row['payout_amount'], 2, '.', ''),
+        ]);
+    }
+
+    rewind($stream);
+    $csv = stream_get_contents($stream);
+    fclose($stream);
+
+    $filename = 'ajobmart-seller-payouts-' . date('Y-m-d-His') . '.csv';
+
+    return $this->response
+        ->setHeader('Content-Type', 'text/csv; charset=UTF-8')
+        ->setHeader(
+            'Content-Disposition',
+            'attachment; filename="' . $filename . '"'
+        )
+        ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+        ->setHeader('Pragma', 'no-cache')
+        ->setBody($csv);
+}
+
 
 }
