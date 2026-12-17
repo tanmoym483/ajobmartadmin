@@ -184,6 +184,70 @@ $routes->get(
     'ShippingAdminSellerPayments::exportReady',
     ['filter' => 'shippingadminauth']
 );
+
+
+$routes->get(
+    'shipping-admin/seller-payments',
+    'ShippingAdminSellerPayments::index',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->get(
+    'shipping-admin/seller-payments/seller/(:num)',
+    'ShippingAdminSellerPayments::sellerDetails/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->post(
+    'shipping-admin/seller-payments/batch/create/(:num)',
+    'ShippingAdminSellerPayments::createBatch/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->get(
+    'shipping-admin/seller-payments/batch/(:num)',
+    'ShippingAdminSellerPayments::batchDetails/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->post(
+    'shipping-admin/seller-payments/batch/pay/(:num)',
+    'ShippingAdminSellerPayments::payBatch/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->get(
+    'shipping-admin/seller-payments/export',
+    'ShippingAdminSellerPayments::exportReady',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->get(
+    'shipping-admin/seller-payments/history',
+    'ShippingAdminSellerPayments::history',
+    ['filter' => 'shippingadminauth']
+);
+
+// Keep the existing individual payout detail route.
+$routes->get(
+    'shipping-admin/seller-payments/(:num)',
+    'ShippingAdminSellerPayments::details/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+// Keep the old POST route if it is already used by your existing details view.
+// Individual payment is now blocked by the controller.
+$routes->post(
+    'shipping-admin/seller-payments/pay/(:num)',
+    'ShippingAdminSellerPayments::pay/$1',
+    ['filter' => 'shippingadminauth']
+);
+
+$routes->get(
+    'shipping-admin/seller-payments/pending-batches',
+    'ShippingAdminSellerPayments::pendingBatches',
+    ['filter' => 'shippingadminauth']
+);
 // =========================================
 // ADMIN ORDER MANAGEMENT
 // =========================================
