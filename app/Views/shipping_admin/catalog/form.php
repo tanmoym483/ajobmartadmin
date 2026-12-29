@@ -35,7 +35,7 @@ $options = old('options', $options);
 
 <div class="admin-card">
 <div class="p-3 p-md-4">
-<form method="post" action="<?= esc($action) ?>">
+<form method="post" action="<?= esc($action) ?>" id="catalogForm">
     <?= csrf_field() ?>
 
     <?php if ($type === 'subcategories' || $type === 'attributes'): ?>
@@ -52,9 +52,9 @@ $options = old('options', $options);
 
     <?php if ($type === 'product-types' || $type === 'attributes'): ?>
     <div class="mb-3">
-        <label class="form-label fw-semibold">Subcategory <?= $type === 'product-types' ? '<span class="text-danger">*</span>' : '<span class="text-muted">(optional — blank means all subcategories)</span>' ?></label>
+        <label class="form-label fw-semibold">Subcategory <?= $type === 'product-types' ? '<span class="text-danger">*</span>' : '<span class="text-muted">(optional — blank saves category-wise)</span>' ?></label>
         <select class="form-select" name="subcategory_id" id="catalogSubcategory" <?= $type === 'product-types' ? 'required' : '' ?>>
-            <option value="">Select subcategory</option>
+            <option value=""><?= $type === 'attributes' ? 'All subcategories' : 'Select subcategory' ?></option>
             <?php foreach ($subcategories as $s): ?>
             <option value="<?= (int)$s['id'] ?>" data-category="<?= (int)$s['category_id'] ?>" <?= $subcategorySelected === (string)$s['id'] ? 'selected' : '' ?>><?= esc($s['category_name'] . ' / ' . $s['name']) ?></option>
             <?php endforeach ?>
@@ -64,9 +64,9 @@ $options = old('options', $options);
 
     <?php if ($type === 'attributes'): ?>
         <div class="mb-3">
-        <label class="form-label fw-semibold">Product Type <?= $type === 'attributes' ? '<span class="text-danger">*</span>' : '<span class="text-muted">(optional — blank means all Product Type)</span>' ?></label>
-        <select class="form-select" name="product_type_id" id="catalogProducttype" <?= $type === 'attributes' ? 'required' : '' ?>>
-            <option value="">Select product type</option>
+        <label class="form-label fw-semibold">Product Type <span class="text-muted">(optional — blank saves subcategory-wise)</span></label>
+        <select class="form-select" name="product_type_id" id="catalogProducttype">
+            <option value="">All product types</option>
             <?php foreach ($producttype as $p): ?>
             <option value="<?= (int)$p['id'] ?>" data-subcategory="<?= (int)$p['subcategory_id'] ?>" <?= $producttypeSelected === (string)$p['id'] ? 'selected' : '' ?>><?= esc($p['subcategory_name'] . ' / ' . $p['name']) ?></option>
             <?php endforeach ?>
@@ -163,8 +163,101 @@ $options = old('options', $options);
         }
     }
 
-    category?.addEventListener('change', filterSubcategories);
+    const productType = document.getElementById('catalogProducttype');
+
+    function filterProductTypes() {
+        if (!productType || !subcategory) return;
+        const allowed = Array.from(subcategory.options)
+            .filter(o => o.value && (!category?.value || o.dataset.category === category.value))
+            .map(o => o.value);
+        Array.from(productType.options).forEach((option, index) => {
+            if (index === 0) return;
+            const ok = subcategory.value
+                ? option.dataset.subcategory === subcategory.value
+                : allowed.includes(option.dataset.subcategory);
+            option.hidden = !ok;
+            option.disabled = !ok;
+        });
+        if (productType.selectedOptions[0]?.disabled) productType.value = '';
+    }
+
+    category?.addEventListener('change', () => { filterSubcategories(); filterProductTypes(); });
+    subcategory?.addEventListener('change', filterProductTypes);
+    // Picking a product type first also fills its subcategory.
+    productType?.addEventListener('change', () => {
+        const sub = productType.selectedOptions[0]?.dataset.subcategory;
+        if (productType.value && sub) { subcategory.value = sub; filterProductTypes(); }
+    });
     filterSubcategories();
+    filterProductTypes();
+
+    <?php if ($type === 'attributes'): ?>
+    // Live check below the Attribute Key; Save is hidden while blocked.
+    const form = document.getElementById('catalogForm');
+    const keyInput = form.elements['attribute_name'];
+    const saveButton = form.querySelector('button.btn-primary');
+
+    const errorBox = document.createElement('div');
+    errorBox.className = 'text-danger small mt-1';
+    errorBox.setAttribute('role', 'alert');
+    errorBox.style.display = 'none';
+    keyInput.after(errorBox);
+
+    function showKeyError(message) {
+        errorBox.textContent = message;
+        errorBox.style.display = message ? 'block' : 'none';
+        keyInput.classList.toggle('is-invalid', !!message);
+        saveButton.classList.toggle('d-none', !!message);
+    }
+
+    async function keyError() {
+        if (!category.value || !keyInput.value.trim()) return '';
+        const params = new URLSearchParams({
+            category_id: category.value,
+            subcategory_id: subcategory.value,
+            product_type_id: productType.value,
+            attribute_name: keyInput.value,
+            status: form.elements['status'].value,
+            exclude_id: <?= json_encode((string) ($row['id'] ?? '')) ?>
+        });
+        try {
+            const response = await fetch(<?= json_encode(site_url('shipping-admin/catalog/check-attribute-scope')) ?> + '?' + params, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            if (!response.ok) return '';
+            const data = await response.json();
+            return data.status ? '' : data.message;
+        } catch (error) {
+            console.error(error); // server-side validation still applies
+            return '';
+        }
+    }
+
+    let timer = null;
+    let checkNumber = 0;
+
+    function checkKey() {
+        clearTimeout(timer);
+        const current = ++checkNumber;
+        timer = setTimeout(async () => {
+            const message = await keyError();
+            if (current === checkNumber) showKeyError(message);
+        }, 300);
+    }
+
+    keyInput.addEventListener('input', checkKey);
+    [category, subcategory, productType, form.elements['status']]
+        .forEach(field => field.addEventListener('change', checkKey));
+    checkKey();
+
+    // Also covers pressing Enter before the check has finished.
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const message = await keyError();
+        showKeyError(message);
+        if (!message) form.submit();
+    });
+    <?php endif ?>
 
     function toggleOptions() {
         if (!typeSelect || !optionsWrap) return;

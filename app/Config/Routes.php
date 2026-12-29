@@ -108,6 +108,7 @@ $routes->get('catalog/attributes-json', 'Admin\CatalogManagementController::attr
 $routes->get('catalog/(:segment)/bulk', 'Admin\CatalogManagementController::bulk/$1');
 $routes->post('catalog/(:segment)/bulk/save', 'Admin\CatalogManagementController::bulkSave/$1');
 
+$routes->get('catalog/check-attribute-scope', 'Admin\CatalogManagementController::checkAttributeScope');
 
     $routes->get(
         'catalog/existing-attributes-json',

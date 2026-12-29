@@ -78,14 +78,23 @@ class CatalogManagementModel extends Model
             ->get()->getResultArray();
     }
 
+    /**
+     * Attributes that apply to a product type:
+     * category-wise + subcategory-wise + product-type-wise.
+     */
     public function attributesByProductType(int $productTypeId, bool $activeOnly = true): array
     {
-        $builder = db_connect()->table('ajobmart_category_attributes a')
+        $builder = db_connect()->table('ajobmart_product_types p')
             ->select('a.*')
-            ->join('ajobmart_categories c', 'c.id = a.category_id')
-            ->join('ajobmart_subcategories s', 's.id = a.subcategory_id')
-            ->join('ajobmart_product_types p', 'p.id = a.product_type_id')
-            ->where('a.product_type_id', $productTypeId);
+            ->join('ajobmart_subcategories s', 's.id = p.subcategory_id')
+            ->join('ajobmart_categories c', 'c.id = s.category_id')
+            ->join(
+                'ajobmart_category_attributes a',
+                'a.category_id = c.id
+                 AND (a.subcategory_id IS NULL OR a.subcategory_id = s.id)
+                 AND (a.product_type_id IS NULL OR a.product_type_id = p.id)'
+            )
+            ->where('p.id', $productTypeId);
         if ($activeOnly) {
             $builder->where('a.status', 'active')->where('c.status', 'active')
                 ->where('s.status', 1)->where('p.status', 1);
@@ -211,6 +220,8 @@ class CatalogManagementModel extends Model
         } elseif ($type === 'product-types') {
             $productCount = $db->table('ajobmart_products')->where('product_type_id', $id)->countAllResults();
             if ($productCount) return 'This product type is assigned to products and cannot be deleted.';
+            $attributeCount = $db->table('ajobmart_category_attributes')->where('product_type_id', $id)->countAllResults();
+            if ($attributeCount) return 'This product type has attributes. Delete or reassign them first.';
         } elseif ($type === 'attributes') {
             if ($db->tableExists('ajobmart_product_attribute_values')) {
                 $valueCount = $db->table('ajobmart_product_attribute_values')

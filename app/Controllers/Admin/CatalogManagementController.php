@@ -9,6 +9,13 @@ class CatalogManagementController extends BaseController
 {
     private CatalogManagementModel $catalog;
 
+    /**
+     * Attribute level rule.
+     * false = ANY active attribute at a parent/child level blocks the other levels.
+     * true  = only the SAME attribute key is blocked across levels.
+     */
+    private const BLOCK_SAME_KEY_ONLY = true;
+
     private array $titles = [
         'categories' => 'Categories',
         'subcategories' => 'Subcategories',
@@ -147,11 +154,8 @@ class CatalogManagementController extends BaseController
             // Validate product type
             $productType = null;
 
-            if (!$productTypeId) {
-
-                $errors[] = 'Please select a product type.';
-
-            } else {
+            // Product type is optional: blank = subcategory-wise / category-wise
+            if ($productTypeId) {
 
                 $productType = $this->catalog->findRow(
                     'product-types',
@@ -249,6 +253,17 @@ class CatalogManagementController extends BaseController
                 }
 
                 $optionsJson = json_encode($values, JSON_UNESCAPED_UNICODE);
+            }
+
+            // Category / subcategory / product type level conflict check
+            if (!$errors) {
+                $status = $this->request->getPost('status') === 'inactive' ? 'inactive' : 'active';
+                $scopeError = $this->attributeScopeError(
+                    $categoryId, $subcategoryId, $productTypeId, $attributeName, $status, $id
+                );
+                if ($scopeError) {
+                    $errors[] = $scopeError;
+                }
             }
 
             $data = [
@@ -429,11 +444,13 @@ public function bulkSave(string $type)
             }
 
 
-            // Validate subcategory belongs to selected category.
+            // Subcategory is optional. If given, it must belong to the category.
             if (
-                !$sub ||
-                (int)($sub['status'] ?? 0) !== 1 ||
-                (int)($sub['category_id'] ?? 0) !== $rowCategoryId
+                $rowSubcategoryId && (
+                    !$sub ||
+                    (int)($sub['status'] ?? 0) !== 1 ||
+                    (int)($sub['category_id'] ?? 0) !== $rowCategoryId
+                )
             ) {
 
                 $errors[] = "Attribute row {$rowNumber}: select a valid subcategory under the selected category.";
@@ -441,11 +458,13 @@ public function bulkSave(string $type)
             }
 
 
-            // Validate product type belongs to selected subcategory.
+            // Product type is optional. If given, it must belong to the subcategory.
             if (
-                !$pt ||
-                (int)($pt['status'] ?? 0) !== 1 ||
-                (int)($pt['subcategory_id'] ?? 0) !== $rowSubcategoryId
+                $rowProductTypeId && (
+                    !$pt ||
+                    (int)($pt['status'] ?? 0) !== 1 ||
+                    (int)($pt['subcategory_id'] ?? 0) !== $rowSubcategoryId
+                )
             ) {
 
                 $errors[] = "Attribute row {$rowNumber}: select a valid product type under the selected subcategory.";
@@ -522,14 +541,34 @@ public function bulkSave(string $type)
             }
 
 
+            // Level conflict check: against saved records and earlier rows of this batch.
+            $rowStatus = (($row['status'] ?? 'active') === 'inactive') ? 'inactive' : 'active';
+
+            $scopeError = $this->attributeScopeError(
+                $rowCategoryId,
+                $rowSubcategoryId ?: null,
+                $rowProductTypeId ?: null,
+                $key,
+                $rowStatus,
+                null,
+                $prepared
+            );
+
+            if ($scopeError) {
+
+                $errors[] = "Attribute row {$rowNumber}: {$scopeError}";
+
+            }
+
+
             // Prepare attribute record.
             $prepared[] = [
 
                 'category_id' => $rowCategoryId,
 
-                'subcategory_id' => $rowSubcategoryId,
+                'subcategory_id' => $rowSubcategoryId ?: null,
 
-                'product_type_id' => $rowProductTypeId,
+                'product_type_id' => $rowProductTypeId ?: null,
 
                 'attribute_name' => $key,
 
@@ -636,7 +675,7 @@ public function bulkSave(string $type)
                 $this->catalog->slugExists(
                     $type,
                     $slug,
-                    $categoryId ?: $subcategoryId
+                    $type === 'product-types' ? $subcategoryId : $categoryId
                 )
             ) {
 
@@ -788,7 +827,7 @@ public function bulkSave(string $type)
         $value = strtolower(trim($value));
         $value = preg_replace('/[^a-z0-9]+/', '-', $value);
         return trim($value, '-');
-    }
+    } 
 
     public function existingAttributesJson()
     {
@@ -796,22 +835,22 @@ public function bulkSave(string $type)
         $subcategoryId = (int) $this->request->getGet('subcategory_id');
         $productTypeId = (int) $this->request->getGet('product_type_id');
 
-        if (!$categoryId || !$subcategoryId || !$productTypeId) {
+        if (!$categoryId || ($productTypeId && !$subcategoryId)) {
             return $this->response->setJSON([
                 'status'  => false,
-                'message' => 'Please select category, subcategory and product type.',
+                'message' => 'Please select at least a category.',
                 'items'   => [],
             ]);
         }
 
         // Verify that the selected hierarchy is valid.
-        $productType = $this->catalog->findRow('product-types', $productTypeId);
+        $productType = $productTypeId ? $this->catalog->findRow('product-types', $productTypeId) : null;
 
-        if (
+        if ($productTypeId && (
             !$productType ||
             (int) ($productType['subcategory_id'] ?? 0) !== $subcategoryId ||
             (int) ($productType['status'] ?? 0) !== 1
-        ) {
+        )) {
             return $this->response->setJSON([
                 'status'  => false,
                 'message' => 'Invalid product type.',
@@ -819,18 +858,24 @@ public function bulkSave(string $type)
             ]);
         }
 
-        $subcategory = $this->catalog->findRow('subcategories', $subcategoryId);
+        $subcategory = $subcategoryId ? $this->catalog->findRow('subcategories', $subcategoryId) : null;
 
-        if (
+        if ($subcategoryId && (
             !$subcategory ||
             (int) ($subcategory['category_id'] ?? 0) !== $categoryId ||
             (int) ($subcategory['status'] ?? 0) !== 1
-        ) {
+        )) {
             return $this->response->setJSON([
                 'status'  => false,
                 'message' => 'Invalid subcategory.',
                 'items'   => [],
             ]);
+        }
+
+        // Stop early if this level is already blocked by another level.
+        $scopeError = $this->attributeScopeError($categoryId, $subcategoryId ?: null, $productTypeId ?: null, '');
+        if ($scopeError) {
+            return $this->response->setJSON(['status' => false, 'message' => $scopeError, 'items' => []]);
         }
 
         $db = db_connect();
@@ -861,19 +906,11 @@ public function bulkSave(string $type)
 
         $items = $builder->get()->getResultArray();
 
-        // Exclude attributes already assigned to this product type.
-        $existingRows = $db->table('ajobmart_category_attributes')
-            ->select('attribute_name')
-            ->where('category_id', $categoryId)
-            ->where('subcategory_id', $subcategoryId)
-            ->where('product_type_id', $productTypeId)
-            ->get()
-            ->getResultArray();
-
-        $existingKeys = array_column($existingRows, 'attribute_name');
-
-        $items = array_values(array_filter($items, static function ($item) use ($existingKeys) {
-            return !in_array($item['attribute_name'], $existingKeys, true);
+        // Exclude attributes already assigned at this level (or blocked from it).
+        $items = array_values(array_filter($items, function ($item) use ($categoryId, $subcategoryId, $productTypeId) {
+            return $this->attributeScopeError(
+                $categoryId, $subcategoryId ?: null, $productTypeId ?: null, $item['attribute_name']
+            ) === null;
         }));
 
         return $this->response->setJSON([
@@ -881,5 +918,104 @@ public function bulkSave(string $type)
             'message' => count($items) ? 'Attributes loaded.' : 'No additional attributes found.',
             'items'   => $items,
         ]);
+    }
+
+    // =====================================================
+    // ATTRIBUTE LEVEL VALIDATION
+    // =====================================================
+
+    /** AJAX: used before "Add to Table", "Save" and "Choose Existing Attributes". */
+    public function checkAttributeScope()
+    {
+        $categoryId    = (int) $this->request->getGet('category_id');
+        $subcategoryId = (int) $this->request->getGet('subcategory_id') ?: null;
+        $productTypeId = (int) $this->request->getGet('product_type_id') ?: null;
+        $excludeId     = (int) $this->request->getGet('exclude_id') ?: null;
+        $status        = $this->request->getGet('status') === 'inactive' ? 'inactive' : 'active';
+
+        $key = strtolower(trim((string) $this->request->getGet('attribute_name')));
+        $key = trim((string) preg_replace('/[^a-z0-9_]+/', '_', $key), '_');
+
+        $error = $categoryId
+            ? $this->attributeScopeError($categoryId, $subcategoryId, $productTypeId, $key, $status, $excludeId)
+            : 'Please select a category.';
+
+        return $this->response->setJSON([
+            'status'  => $error === null,
+            'message' => $error ?? '',
+        ]);
+    }
+
+    /**
+     * Returns an error message if the attribute cannot be saved at this level,
+     * otherwise null. $pending = rows of the same bulk batch not yet saved.
+     */
+    private function attributeScopeError(
+        int $categoryId,
+        ?int $subcategoryId,
+        ?int $productTypeId,
+        string $key,
+        string $status = 'active',
+        ?int $excludeId = null,
+        array $pending = []
+    ): ?string {
+        $saved = db_connect()->table('ajobmart_category_attributes')
+            ->select('id, category_id, subcategory_id, product_type_id, attribute_name, status')
+            ->where('category_id', $categoryId)
+            ->get()
+            ->getResultArray();
+
+        $new = [
+            'category_id'     => $categoryId,
+            'subcategory_id'  => $subcategoryId,
+            'product_type_id' => $productTypeId,
+        ];
+        $newLevel = $this->attributeLevel($new);
+
+        foreach (array_merge($saved, $pending) as $old) {
+
+            if ($excludeId && (int) ($old['id'] ?? 0) === $excludeId) continue;
+            if ((int) $old['category_id'] !== $categoryId) continue;
+
+            // Different subcategory or product type = separate branch, no conflict.
+            $oldSub = (int) ($old['subcategory_id'] ?? 0);
+            $oldPt  = (int) ($old['product_type_id'] ?? 0);
+            if ($oldSub && $subcategoryId && $oldSub !== $subcategoryId) continue;
+            if ($oldPt && $productTypeId && $oldPt !== $productTypeId) continue;
+
+            $oldLevel = $this->attributeLevel($old);
+            $sameKey  = $key !== '' && ($old['attribute_name'] ?? '') === $key;
+
+            if ($oldLevel === $newLevel) {
+                if ($sameKey) {
+                    return "Attribute '{$key}' already exists {$this->levelName($oldLevel)} for this selection.";
+                }
+                continue;
+            }
+
+            // Inactive records neither block nor get blocked.
+            if ($status !== 'active' || ($old['status'] ?? 'active') !== 'active') continue;
+
+            if (self::BLOCK_SAME_KEY_ONLY && !$sameKey) continue;
+
+            $what = self::BLOCK_SAME_KEY_ONLY ? "Attribute '{$key}' is" : 'Attributes are';
+
+            return "{$what} already saved {$this->levelName($oldLevel)} here, so you cannot create it "
+                . "{$this->levelName($newLevel)}.";
+        }
+
+        return null;
+    }
+
+    /** 1 = category, 2 = subcategory, 3 = product type */
+    private function attributeLevel(array $row): int
+    {
+        if (!empty($row['product_type_id'])) return 3;
+        return !empty($row['subcategory_id']) ? 2 : 1;
+    }
+
+    private function levelName(int $level): string
+    {
+        return [1 => 'category-wise', 2 => 'subcategory-wise', 3 => 'product-type-wise'][$level];
     }
 }

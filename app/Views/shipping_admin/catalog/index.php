@@ -62,7 +62,7 @@
                         <td><?= (int)$r['id'] ?></td>
                         <?php if ($type === 'subcategories' || $type === 'attributes'): ?><td><?= esc($r['category_name'] ?? '-') ?></td><?php endif ?>
                         <?php if ($type === 'product-types' || $type === 'attributes'): ?><td><?= esc($r['subcategory_name'] ?? 'All subcategories') ?></td><?php endif ?>
-                          <?php if ($type === 'attributes'): ?><td><?= esc($r['producttype_name'] ?? '-') ?></td><?php endif ?>  
+                          <?php if ($type === 'attributes'): ?><td><?= esc($r['producttype_name'] ?? 'All product types') ?></td><?php endif ?>  
                         <td class="fw-semibold"><?= esc($displayName) ?></td>
                         <?php if ($type !== 'attributes'): ?>
                             <td><code><?= esc($r['slug'] ?? '') ?></code></td>

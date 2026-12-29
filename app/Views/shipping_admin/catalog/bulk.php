@@ -244,7 +244,7 @@ $isCategory = $type === 'categories';
                 <div class="col-md-4">
 
                     <label class="form-label">
-                        Subcategory <span class="text-danger">*</span>
+                        Subcategory <span class="text-muted">(optional)</span>
                     </label>
 
                     <select class="form-select attribute-subcategory"
@@ -262,7 +262,7 @@ $isCategory = $type === 'categories';
                 <div class="col-md-4">
 
                     <label class="form-label">
-                        Product Type <span class="text-danger">*</span>
+                        Product Type <span class="text-muted">(optional)</span>
                     </label>
 
                     <select class="form-select attribute-product-type"
@@ -501,7 +501,7 @@ $isCategory = $type === 'categories';
             <div class="modal-body">
 
                 <div class="alert alert-info">
-                    Select the attributes you want to add to this product type.
+                    Select the attributes you want to add to the selected level.
                 </div>
 
                 <div class="mb-3">
@@ -624,6 +624,12 @@ $isCategory = $type === 'categories';
     
     const existingAttributesUrl =
     <?= json_encode(site_url('shipping-admin/catalog/existing-attributes-json')) ?>;
+
+    const scopeCheckUrl =
+        <?= json_encode(site_url('shipping-admin/catalog/check-attribute-scope')) ?>;
+
+    // Same value as BLOCK_SAME_KEY_ONLY in the controller.
+    const blockSameKeyOnly = true;
 
 
     // ------------------------------------------
@@ -785,7 +791,7 @@ $isCategory = $type === 'categories';
                 encodeURIComponent(category.value),
 
                 subcategory,
-                'Select subcategory'
+                'All subcategories (category-wise)'
             );
 
         });
@@ -805,7 +811,7 @@ $isCategory = $type === 'categories';
                 encodeURIComponent(subcategory.value),
 
                 productType,
-                'Select product type'
+                'All product types (subcategory-wise)'
             );
 
         });
@@ -902,6 +908,146 @@ $isCategory = $type === 'categories';
     inputType.dispatchEvent(new Event('change'));
 }
 
+        checkKey();
+
+    }
+
+
+    // ------------------------------------------
+    // ATTRIBUTE LEVEL VALIDATION
+    // ------------------------------------------
+
+    function pendingRecords() {
+        return [...hiddenRows.children].map(group => {
+            const values = {};
+            group.querySelectorAll('input').forEach(input => {
+                const match = input.name.match(/\[([^\]]+)\]$/);
+                if (match) values[match[1]] = input.value;
+            });
+            return values;
+        });
+    }
+
+    function normaliseKey(value) {
+        return String(value || '').trim().toLowerCase()
+            .replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+    }
+
+    function levelOf(r) {
+        return r.product_type_id ? 3 : (r.subcategory_id ? 2 : 1);
+    }
+
+    // Check against rows already in the table (not saved yet).
+    function pendingError(record) {
+        const names = { 1: 'category-wise', 2: 'subcategory-wise', 3: 'product-type-wise' };
+        const key = normaliseKey(record.attribute_name);
+
+        for (const old of pendingRecords()) {
+            if (old.category_id !== record.category_id) continue;
+            if (old.subcategory_id && record.subcategory_id && old.subcategory_id !== record.subcategory_id) continue;
+            if (old.product_type_id && record.product_type_id && old.product_type_id !== record.product_type_id) continue;
+
+            const sameKey = key !== '' && normaliseKey(old.attribute_name) === key;
+
+            if (levelOf(old) === levelOf(record)) {
+                if (sameKey) return `Attribute '${key}' is already in the table for this selection.`;
+                continue;
+            }
+
+            if (record.status === 'inactive' || old.status === 'inactive') continue;
+            if (blockSameKeyOnly && !sameKey) continue;
+
+            return `Attribute '${key}' is already in the table ${names[levelOf(old)]}, so you cannot add it ${names[levelOf(record)]}.`;
+        }
+
+        return '';
+    }
+
+    // Check the table first, then the saved records on the server.
+    async function scopeError(record) {
+        const local = pendingError(record);
+        if (local) return local;
+
+        const params = new URLSearchParams({
+            category_id: record.category_id,
+            subcategory_id: record.subcategory_id,
+            product_type_id: record.product_type_id,
+            attribute_name: record.attribute_name,
+            status: record.status
+        });
+
+        try {
+            const response = await fetch(scopeCheckUrl + '?' + params, {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            if (!response.ok) throw new Error('Check failed');
+            const data = await response.json();
+            return data.status ? '' : data.message;
+        } catch (error) {
+            console.error(error);
+            return 'Unable to validate this attribute. Please try again.';
+        }
+    }
+
+
+    // ------------------------------------------
+    // LIVE CHECK BELOW THE ATTRIBUTE KEY
+    // ------------------------------------------
+
+    let keyTimer = null;
+    let keyCheckNumber = 0;
+    let keyErrorBox = null;
+
+    // Shows the message and hides "Add to Table"; an empty message restores both.
+    function showKeyError(message) {
+        if (!keyErrorBox) return;
+        keyErrorBox.textContent = message;
+        keyErrorBox.style.display = message ? 'block' : 'none';
+        node.querySelector('[data-field="attribute_name"]')
+            .classList.toggle('is-invalid', !!message);
+        addButton.classList.toggle('d-none', !!message);
+    }
+
+    function checkKey() {
+        if (!isAttribute) return;
+
+        clearTimeout(keyTimer);
+        const checkNumber = ++keyCheckNumber;
+        const value = field => node.querySelector(`[data-field="${field}"]`).value.trim();
+
+        const record = {
+            category_id: value('category_id'),
+            subcategory_id: value('subcategory_id'),
+            product_type_id: value('product_type_id'),
+            attribute_name: value('attribute_name'),
+            status: value('status')
+        };
+
+        if (!record.category_id || !record.attribute_name) {
+            showKeyError('');
+            return;
+        }
+
+        keyTimer = setTimeout(async () => {
+            const error = await scopeError(record);
+            // Ignore the reply if the user has changed something since.
+            if (checkNumber === keyCheckNumber) showKeyError(error);
+        }, 300);
+    }
+
+    if (isAttribute) {
+        const keyInput = node.querySelector('[data-field="attribute_name"]');
+
+        keyErrorBox = document.createElement('div');
+        keyErrorBox.className = 'text-danger small mt-1';
+        keyErrorBox.setAttribute('role', 'alert');
+        keyErrorBox.style.display = 'none';
+        keyInput.after(keyErrorBox);
+
+        keyInput.addEventListener('input', checkKey);
+        ['category_id', 'subcategory_id', 'product_type_id', 'status'].forEach(field => {
+            node.querySelector(`[data-field="${field}"]`).addEventListener('change', checkKey);
+        });
     }
 
 
@@ -909,7 +1055,7 @@ $isCategory = $type === 'categories';
     // ADD RECORD TO TABLE
     // ------------------------------------------
 
-    function addRecord() {
+    async function addRecord() {
 
         const fields = [
             ...node.querySelectorAll('[data-field]')
@@ -922,8 +1068,6 @@ $isCategory = $type === 'categories';
         if (isAttribute) {
             requiredFields = [
                 node.querySelector('.attribute-category'),
-                node.querySelector('.attribute-subcategory'),
-                node.querySelector('.attribute-product-type'),
                 node.querySelector('[data-field="attribute_name"]'),
                 node.querySelector('[data-field="label"]')
             ];
@@ -977,13 +1121,22 @@ $isCategory = $type === 'categories';
                 node.querySelector('.attribute-category')
                     .selectedOptions[0].textContent;
 
-            displayRecord.subcategory_name =
-                node.querySelector('.attribute-subcategory')
-                    .selectedOptions[0].textContent;
+            displayRecord.subcategory_name = record.subcategory_id
+                ? node.querySelector('.attribute-subcategory').selectedOptions[0].textContent
+                : 'All subcategories';
 
-            displayRecord.product_type_name =
-                node.querySelector('.attribute-product-type')
-                    .selectedOptions[0].textContent;
+            displayRecord.product_type_name = record.product_type_id
+                ? node.querySelector('.attribute-product-type').selectedOptions[0].textContent
+                : 'All product types';
+
+            addButton.disabled = true;
+            const error = await scopeError(record);
+            addButton.disabled = false;
+
+            if (error) {
+                showKeyError(error);
+                return;
+            }
 
         }
 
@@ -1086,6 +1239,7 @@ $isCategory = $type === 'categories';
             tr.remove();
 
             hiddenGroup.remove();
+                checkKey();
 
             updateCount();
 
@@ -1194,9 +1348,9 @@ if (isAttribute) {
         const productTypeId =
             node.querySelector('.attribute-product-type').value;
 
-        if (!categoryId || !subcategoryId || !productTypeId) {
+        if (!categoryId) {
 
-            alert('Please select Category, Subcategory and Product Type first.');
+            alert('Please select a Category first.');
             return;
 
         }
@@ -1397,7 +1551,7 @@ if (isAttribute) {
 
 
     // Add selected attributes to the main table
-    addSelectedButton.addEventListener('click', function () {
+    addSelectedButton.addEventListener('click', async function () {
 
         const category =
             node.querySelector('.attribute-category');
@@ -1408,9 +1562,9 @@ if (isAttribute) {
         const productType =
             node.querySelector('.attribute-product-type');
 
-        if (!category.value || !subcategory.value || !productType.value) {
+        if (!category.value) {
 
-            alert('Please select all three hierarchy fields.');
+            alert('Please select a category.');
             return;
 
         }
@@ -1429,44 +1583,25 @@ if (isAttribute) {
         const categoryName =
             category.selectedOptions[0].textContent;
 
-        const subcategoryName =
-            subcategory.selectedOptions[0].textContent;
+        const subcategoryName = subcategory.value
+            ? subcategory.selectedOptions[0].textContent
+            : 'All subcategories';
 
-        const productTypeName =
-            productType.selectedOptions[0].textContent;
+        const productTypeName = productType.value
+            ? productType.selectedOptions[0].textContent
+            : 'All product types';
 
         let added = 0;
+        const errors = new Set();
 
-        checked.forEach(checkbox => {
+        addSelectedButton.disabled = true;
+
+        for (const checkbox of checked) {
 
             const item =
                 availableAttributes[Number(checkbox.dataset.index)];
 
-            if (!item) return;
-
-            // Avoid adding the same attribute twice to the pending table.
-            const alreadyAdded = [
-                ...hiddenRows.querySelectorAll('[data-record-index]')
-            ].some(group => {
-
-                const values = {};
-
-                group.querySelectorAll('input').forEach(input => {
-
-                    const match = input.name.match(/\[([^\]]+)\]$/);
-
-                    if (match) {
-                        values[match[1]] = input.value;
-                    }
-
-                });
-
-                return values.product_type_id === productType.value &&
-                       values.attribute_name === item.attribute_name;
-
-            });
-
-            if (alreadyAdded) return;
+            if (!item) continue;
 
             let options = [];
 
@@ -1503,6 +1638,13 @@ if (isAttribute) {
                 status: 'active'
 
             };
+
+            const error = await scopeError(record);
+
+            if (error) {
+                errors.add(error);
+                continue;
+            }
 
             const displayRecord = {
 
@@ -1587,6 +1729,7 @@ if (isAttribute) {
 
                 tr.remove();
                 hiddenGroup.remove();
+                checkKey();
 
                 updateCount();
 
@@ -1604,13 +1747,14 @@ if (isAttribute) {
 
             added++;
 
-        });
+        }
 
+        addSelectedButton.disabled = false;
         updateCount();
 
         if (added === 0) {
 
-            alert('Selected attributes are already present in the table.');
+            alert([...errors].join('\n') || 'Nothing was added.');
 
             return;
 
@@ -1618,7 +1762,8 @@ if (isAttribute) {
 
         existingModal.hide();
 
-        alert(added + ' existing attribute(s) added successfully.');
+        alert(added + ' existing attribute(s) added successfully.' +
+            (errors.size ? '\n\nSkipped:\n' + [...errors].join('\n') : ''));
 
     });
 
