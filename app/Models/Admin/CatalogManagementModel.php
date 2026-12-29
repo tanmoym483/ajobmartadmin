@@ -222,12 +222,6 @@ class CatalogManagementModel extends Model
             if ($productCount) return 'This product type is assigned to products and cannot be deleted.';
             $attributeCount = $db->table('ajobmart_category_attributes')->where('product_type_id', $id)->countAllResults();
             if ($attributeCount) return 'This product type has attributes. Delete or reassign them first.';
-        } elseif ($type === 'attributes') {
-            if ($db->tableExists('ajobmart_product_attribute_values')) {
-                $valueCount = $db->table('ajobmart_product_attribute_values')
-                    ->where('attribute_id', $id)->countAllResults();
-                if ($valueCount) return 'This attribute already has product values. Deleting it would break existing product data.';
-            }
         }
 
         return null;
@@ -235,7 +229,29 @@ class CatalogManagementModel extends Model
 
     public function deleteRow(string $type, int $id): bool
     {
-        return db_connect()->table($this->configFor($type)['table'])
-            ->where('id', $id)->delete();
+        $db = db_connect();
+        $table = $this->configFor($type)['table'];
+
+        if ($type !== 'attributes') {
+            return (bool) $db->table($table)->where('id', $id)->delete();
+        }
+
+        // Deleting an attribute also deletes the product values saved for it.
+        $hasValues = $db->tableExists('ajobmart_product_attribute_values');
+
+        $db->transBegin();
+
+        $ok = true;
+        if ($hasValues) {
+            $ok = $db->table('ajobmart_product_attribute_values')->where('attribute_id', $id)->delete() !== false;
+        }
+        $ok = $ok && $db->table($table)->where('id', $id)->delete() !== false;
+
+        if (!$ok || $db->transStatus() === false) {
+            $db->transRollback();
+            return false;
+        }
+
+        return $db->transCommit();
     }
 }
