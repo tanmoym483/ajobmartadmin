@@ -253,46 +253,37 @@ $routes->get(
 // ADMIN ORDER MANAGEMENT
 // =========================================
 
-$routes->get('orders', 'ShippingAdminOrders::index');
+$routes->group('orders', ['filter' => 'shippingadminauth'], static function ($routes) {
+    $routes->get('/', 'ShippingAdminOrders::index');
+    $routes->get('list-data', 'ShippingAdminOrders::listData');
+    $routes->get('(:num)', 'ShippingAdminOrders::details/$1');
+});
 
-$routes->get('orders/list-data', 'ShippingAdminOrders::listData');
+$routes->group('admin', ['filter' => 'shippingadminauth'], static function ($routes) {
 
-$routes->get('orders/(:num)', 'ShippingAdminOrders::details/$1');
+    // Cancellation requests
+    $routes->get('cancellation-requests', 'Admin\CancellationRequests::index');
+    $routes->get('cancellation-requests/(:num)', 'Admin\CancellationRequests::details/$1');
+    $routes->post('cancellation-requests/review/(:num)', 'Admin\CancellationRequests::review/$1');
 
-
-$routes->get(
-    'admin/cancellation-requests',
-    'Admin\CancellationRequests::index'
-);
-
-$routes->get(
-    'admin/cancellation-requests/(:num)',
-    'Admin\CancellationRequests::details/$1'
-);
-
-$routes->post(
-    'admin/cancellation-requests/review/(:num)',
-    'Admin\CancellationRequests::review/$1'
-);
-
-$routes->group('admin', function($routes) {
-
+    // Home banners
     $routes->get('home-banners', 'Admin\HomeBanners::index');
     $routes->get('home-banners/create', 'Admin\HomeBanners::create');
     $routes->post('home-banners/store', 'Admin\HomeBanners::store');
-
     $routes->get('home-banners/edit/(:num)', 'Admin\HomeBanners::edit/$1');
     $routes->post('home-banners/update/(:num)', 'Admin\HomeBanners::update/$1');
-
     $routes->post('home-banners/delete/(:num)', 'Admin\HomeBanners::delete/$1');
 
+    // Popup banners
+    $routes->get('popup-banners', 'Admin\PopupBannerController::index');
+    $routes->get('popup-banners/create', 'Admin\PopupBannerController::create');
+    $routes->post('popup-banners/store', 'Admin\PopupBannerController::store');
+    $routes->get('popup-banners/edit/(:num)', 'Admin\PopupBannerController::edit/$1');
+    $routes->post('popup-banners/update/(:num)', 'Admin\PopupBannerController::update/$1');
+    $routes->post('popup-banners/delete/(:num)', 'Admin\PopupBannerController::delete/$1');
 });
 
 $routes->get('shared-images/(:any)', 'SharedImages::show/$1');
+$routes->get('qr-code/download-pdf', 'QrCodeController::downloadPdf');
 
-$routes->get(
-    'qr-code/download-pdf',
-    'QrCodeController::downloadPdf'
-);
-
-
+$routes->get('popup-image/(:segment)', 'PopupImage::show/$1');

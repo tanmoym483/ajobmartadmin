@@ -125,6 +125,15 @@ $shippingItems = [
 
 </a>
 
+<a href="<?= site_url('admin/popup-banners') ?>"
+   class="sidebar-link <?= (
+       $currentPath === 'admin/popup-banners'
+       || str_starts_with($currentPath, 'admin/popup-banners/')
+   ) ? 'active' : '' ?>">
+    <i class="bi bi-window-stack"></i>
+    <span>Popup Banner</span>
+</a>
+
     <div class="sidebar-label">System</div>
 
     <a href="<?= site_url('shipping-admin/settings') ?>"
